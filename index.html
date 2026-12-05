@@ -1,0 +1,944 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ASCII Lighthouse in a Storm</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Mono:wght@400;700&display=swap">
+<style>
+/* Layout: full-bleed ASCII scene; status lines top-left, REC top-right, settings card behind the hamburger bottom-left (full width on phones),
+   visit counter beside the hamburger, hint bottom-right. Single dark look, same shell as the ASCII koi pond. */
+:root {
+  --bg: #04060e;
+  --hud: #8b90a8;
+  --gold: #ffc337;
+  --rec: #ff3b3b;
+  --ink: #e8ebf5;
+  --ink-dim: rgba(232, 235, 245, .58);
+  --card: rgba(8, 10, 20, .78);
+  --edge: rgba(232, 235, 245, .14);
+  --accent: #ff7a3c;
+  --font-display: "Chakra Petch", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+[hidden] { display: none !important; }   /* .panel and .nogl set display: grid, which would beat the hidden attribute */
+body { font-family: var(--font-data); color: var(--hud); }
+canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; touch-action: none; }
+canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hud { position: fixed; font-size: 12px; line-height: 1.45; pointer-events: none; white-space: pre-wrap; }
+#hud-tl { left: 12px; top: calc(10px + env(safe-area-inset-top, 0px)); max-width: calc(100% - 24px); text-shadow: 0 0 6px var(--bg); }
+#hud-tr { right: 12px; top: calc(10px + env(safe-area-inset-top, 0px)); color: var(--rec); text-align: right; }
+@media (max-width: 520px) { .hud { font-size: 10.5px; } }
+
+.menu-btn {
+  position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer;
+  background: var(--card); border: 1px solid var(--edge); border-radius: 12px; color: var(--ink);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+.menu-btn:hover { border-color: var(--ink-dim); }
+.menu-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.menu-btn .bars { position: relative; width: 18px; height: 12px; }
+.menu-btn .bars span {
+  position: absolute; left: 0; width: 100%; height: 2px; border-radius: 2px; background: currentColor;
+  transition: transform .2s ease, opacity .2s ease, top .2s ease;
+}
+.menu-btn .bars span:nth-child(1) { top: 0; }
+.menu-btn .bars span:nth-child(2) { top: 5px; }
+.menu-btn .bars span:nth-child(3) { top: 10px; }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(1) { top: 5px; transform: rotate(45deg); }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(2) { opacity: 0; }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(3) { top: 5px; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .menu-btn .bars span { transition: none; } }
+
+.panel {
+  position: fixed; left: 16px; bottom: calc(16px + 44px + 8px + env(safe-area-inset-bottom, 0px));
+  max-height: calc(100% - 100px); overflow-y: auto;
+  width: min(320px, calc(100% - 32px));
+  display: grid; gap: 10px; padding: 14px;
+  background: var(--card); border: 1px solid var(--edge); border-radius: 12px; color: var(--ink);
+  font-family: var(--font-display);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+.panel h1 { margin: 0; font-size: .95rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.field { display: grid; gap: 4px; }
+.field-label, .row label { font-family: var(--font-data); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-dim); }
+.row { display: grid; grid-template-columns: 82px 1fr 48px; align-items: center; gap: 8px; }
+.row input[type="range"] { width: 100%; accent-color: var(--accent); min-width: 0; }
+.row output { font-family: var(--font-data); font-size: .72rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.panel input:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 2px; border: 1px solid var(--edge); border-radius: 8px; background: rgba(255, 255, 255, .04); }
+.seg button {
+  font: 500 .8rem/1 var(--font-display); color: var(--ink-dim);
+  background: transparent; border: 0; border-radius: 6px; padding: 7px 6px; cursor: pointer;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { color: var(--bg); background: var(--accent); }
+.note { margin: 0; font-family: var(--font-data); font-size: .66rem; line-height: 1.5; color: var(--ink-dim); }
+
+@media (max-width: 480px) {
+  .panel { width: calc(100% - 32px); gap: 8px; padding: 12px; }
+}
+
+.hint {
+  position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  margin: 0; max-width: calc(100% - 92px); text-align: right;
+  font-family: var(--font-data); font-size: .7rem; letter-spacing: .04em; color: var(--ink-dim);
+  pointer-events: none; transition: opacity .6s ease;
+}
+.hint.gone { opacity: 0; }
+
+.nogl {
+  position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
+  text-align: center; color: var(--ink-dim); font-size: .95rem;
+}
+
+/* visit counter (functions/api/visits.js); hidden when the counter cannot be reached. It sits beside the hamburger. */
+.visits {
+  position: fixed; z-index: 20; pointer-events: none;
+  padding: 6px 12px; border-radius: 999px; font: 500 .76rem/1.2 system-ui, sans-serif;
+  color: rgba(255,255,255,.78); background: rgba(10,14,24,.55); border: 1px solid rgba(255,255,255,.14);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); font-variant-numeric: tabular-nums;
+}
+.visits { left: calc(16px + 44px + 10px); bottom: calc(16px + 9px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 520px) { .visits { font-size: .7rem; padding: 4px 10px; bottom: calc(16px + 11px + env(safe-area-inset-bottom, 0px)); } }
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="A red and white lighthouse on a rocky island drawn in coloured ASCII letters, its beam sweeping over a swelling sea while a sailing ship drifts past, through clear weather, rain, fog and storms, by day and by night. In a storm, click to strike lightning; otherwise click to flash a signal lamp."></canvas>
+<div class="visits" id="visits" hidden></div>
+<div class="hud" id="hud-tl"></div>
+<div class="hud" id="hud-tr"></div>
+
+<button class="menu-btn" id="menu" type="button" aria-label="Settings" aria-expanded="false" aria-controls="panel">
+  <span class="bars" aria-hidden="true"><span></span><span></span><span></span></span>
+</button>
+
+<form class="panel" id="panel" autocomplete="off" hidden>
+  <h1>ASCII Lighthouse</h1>
+  <div class="field">
+    <span class="field-label" id="weather-label">Weather</span>
+    <div class="seg" role="group" aria-labelledby="weather-label">
+      <button type="button" data-weather="clear" aria-pressed="false">Clear</button>
+      <button type="button" data-weather="rain" aria-pressed="false">Rain</button>
+      <button type="button" data-weather="fog" aria-pressed="false">Fog</button>
+      <button type="button" data-weather="storm" aria-pressed="true">Storm</button>
+    </div>
+  </div>
+  <div class="field">
+    <span class="field-label" id="time-label">Time</span>
+    <div class="seg" role="group" aria-labelledby="time-label">
+      <button type="button" data-time="day" aria-pressed="false">Day</button>
+      <button type="button" data-time="night" aria-pressed="true">Night</button>
+      <button type="button" data-time="auto" aria-pressed="false">Auto</button>
+    </div>
+  </div>
+  <div class="row"><label for="cell">Cell size</label><input id="cell" type="range" min="0" max="4" step="1" value="1"><output for="cell" id="cell-v">5 px</output></div>
+  <div class="field">
+    <span class="field-label" id="cap-label">Capture</span>
+    <div class="seg" role="group" aria-labelledby="cap-label">
+      <button type="button" id="shot">Screenshot</button>
+      <button type="button" id="rec" aria-pressed="false">Record</button>
+    </div>
+  </div>
+  <p class="note">Click: in a storm, lightning strikes where you click (hit the ship to set its sails on fire); in other weather the keeper flashes a signal lamp at that spot. Auto time runs a 60 s day, sunset, night and sunrise. Keys: W weather · D day / night / auto · H cell size · S screenshot · V record · Space pause · R restart.</p>
+</form>
+
+<p class="hint" id="hint">Click to strike lightning</p>
+
+<div class="nogl" id="nogl" hidden>This page needs WebGL. Turn on hardware acceleration in your browser, then reload.</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// SIM-START: the scene logic. Plain JavaScript (no THREE, no DOM), so checks/sim-check.mjs can cut it out and run it.
+// The Python terminal version ports this block line for line; keep the two in step.
+// The scene is 1 unit tall and A units wide (A = the screen's aspect); y grows upward from the bottom edge.
+const TAU = Math.PI * 2;
+const WEATHERS = ['clear', 'rain', 'fog', 'storm'];
+const TIMES = ['day', 'night', 'auto'];
+// rain: drops in play, fog: 0..1, cloud: sky cover 0..1, swell: wave height in metres, wind: slant of the rain
+const WEATHER = {
+  clear: { rain: 0, fog: 0, cloud: 0.2, swell: 1.2, wind: 0.15 },
+  rain: { rain: 1250, fog: 0.15, cloud: 0.8, swell: 1.9, wind: 0.32 },
+  fog: { rain: 0, fog: 1, cloud: 0.55, swell: 0.8, wind: 0.06 },
+  storm: { rain: 1800, fog: 0.2, cloud: 1, swell: 3.1, wind: 0.55 },
+};
+const DAY_CYCLE = 60;                    // auto: day 0-20 s, sunset 20-30, night 30-50, sunrise 50-60
+const BEAM_PERIOD = 5;                   // the lamp turns once every five seconds
+const HORIZON = 0.42;
+const ISLAND_XF = 0.62, ISLAND_Y = 0.29, ISLAND_Z = 1 - ISLAND_Y / HORIZON;   // island centre (fraction of A), waterline, depth
+const LAMP_Y = 0.7, ROD_Y = 0.775;
+const BOLT_LIFE = 0.55, SIGNAL_LIFE = 1.5;
+const BURN_TIME = 5, SINK_TIME = 7, GONE_TIME = 4;
+const NM_PER_UNIT = 2;
+const DROP_TOP = 1.05, SPLASH_TIME = 0.12;
+const WAVES = [[11.0, 0.25, 0.5, 0.0], [6.5, 0.35, -0.25, 1.7], [3.8, 0.4, 0.1, 4.1]];   // wave trains: K, amplitude, direction, phase
+const PT = 0.0045;                       // spacing of the ship's points, scene units
+
+function rng(seed) {
+  let a = seed >>> 0;
+  const r = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  r.uniform = (lo, hi) => lo + (hi - lo) * r();
+  return r;
+}
+function hash2(x, y) {
+  let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+function ss(a, b, x) { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+const commas = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+// Time of day. c is the clock on the 60 s loop; day and night hold it still.
+function skyClock(mode, t) {
+  const c = mode === 'day' ? 8 : mode === 'night' ? 37 : t % DAY_CYCLE;
+  const light = c < 20 ? 1 : c < 30 ? 1 - ss(20, 30, c) : c < 50 ? 0 : ss(50, 60, c);
+  const near = (m) => { const d = ((c - m + 30) % DAY_CYCLE + DAY_CYCLE) % DAY_CYCLE - 30; return Math.max(0, 1 - (d / 7) ** 2); };
+  const dusk = mode === 'auto' ? Math.max(near(25), near(55)) : 0;
+  const phi = TAU * (c - 55) / DAY_CYCLE;
+  const sunE = Math.sin(phi), sunU = Math.cos(phi);       // sun elevation -1..1, and where it is across the sky
+  const name = mode !== 'auto' ? mode : c < 20 ? 'day' : c < 30 ? 'sunset' : c < 50 ? 'night' : 'sunrise';
+  return { c, light, dusk, sunE, sunU, beam: ss(0.9, 0.3, light), name };
+}
+function bodies(clock, A) {
+  return { sunX: A * (0.5 - 0.38 * clock.sunU), sunY: HORIZON + 0.42 * clock.sunE,
+           moonX: A * (0.5 + 0.38 * clock.sunU), moonY: HORIZON - 0.42 * clock.sunE };
+}
+const beamAngle = (t) => (TAU * t / BEAM_PERIOD) % TAU;   // 0 = pointing at the viewer
+function swellMetres(sim) {
+  return WEATHER[sim.weather].swell * (1 + 0.12 * Math.sin(sim.t * 0.37) + 0.06 * Math.sin(sim.t * 1.13 + 1));
+}
+// Sea surface at screen x and depth z (0 at the horizon, 1 at the bottom edge): three wave trains, -1..1.
+// D is the distance into the sea, so crests crowd together far out and spread out (and grow) close in.
+function waveAt(x, z, t, A) {
+  const D = 1 / (z + 0.08), X = (x - A * 0.5) * D;
+  let s = 0;
+  for (const [K, amp, dir, ph] of WAVES) s += amp * Math.sin(K * (D * Math.cos(dir) + X * Math.sin(dir)) + Math.sqrt(9.81 * K) * 0.4 * t + ph);
+  return s * ss(0.0, 0.12, z);
+}
+// Rain drop i at time t: [x, y, landing y, 1 while falling / 0 while it splashes on the water].
+function dropAt(i, t, wind, A) {
+  const yl = HORIZON * (0.02 + 0.96 * hash2(i, 3));
+  const v = 1.1 + 0.6 * hash2(i, 2);
+  const fall = (DROP_TOP - yl) / v, cycle = fall + SPLASH_TIME;
+  const u = t + hash2(i, 1) * cycle, k = Math.floor(u / cycle), tau = u - k * cycle;
+  const xl = hash2(i, 4 + k * 7) * (A + 0.1) - 0.05;
+  if (tau < fall) { const y = DROP_TOP - v * tau; return [xl - wind * (y - yl), y, yl, 1]; }
+  return [xl, yl, yl, 0];
+}
+function rainCount(sim) {
+  const W = WEATHER[sim.weather];
+  let n = 0;
+  for (let i = 0; i < W.rain; i++) if (dropAt(i, sim.t, W.wind, sim.A)[3]) n++;
+  return n;
+}
+// A lightning path from the cloud base down to (x1, y1): a crooked walk that keeps picking its way down, with forks.
+// Each segment is [x0, y0, x1, y1, depth]; depth 0 is the main channel and ends exactly on the target.
+function boltPath(seed, x1, y1) {
+  const r = rng(seed), segs = [];
+  const walk = (x, y, tx, ty, depth, steps) => {
+    for (let n = 0; n < steps && y > ty; n++) {
+      const left = y - ty, dy = Math.min(left, 0.022 + 0.03 * r());
+      let nx = x + (tx - x) * dy / left + (r() - 0.5) * 0.05;
+      const ny = dy === left ? ty : y - dy;
+      if (ny === ty && depth === 0) nx = tx;
+      segs.push([x, y, nx, ny, depth]);
+      if (depth < 2 && r() < (depth ? 0.12 : 0.2)) {
+        const ang = (r() < 0.5 ? -1 : 1) * (0.35 + 0.6 * r());
+        const len = (0.12 + 0.18 * r()) / (depth + 1);
+        walk(nx, ny, nx + Math.sin(ang) * len, ny - Math.cos(ang) * len, depth + 1, 4 + Math.floor(r() * 5));
+      }
+      x = nx; y = ny;
+    }
+  };
+  const x0 = x1 + (r() - 0.5) * 0.35;
+  walk(x0, 1.02, x1, y1, 0, 200);
+  return segs;
+}
+function boltGlow(age) {
+  if (age < 0.07) return 1;
+  if (age < 0.15) return 0.25;
+  if (age < 0.24) return 0.85;
+  return Math.max(0, 0.5 * (1 - (age - 0.24) / (BOLT_LIFE - 0.24)));
+}
+const flashLevel = (sim) => (sim.bolt ? boltGlow(sim.bolt.age) : 0);
+
+function makeSim(weather, timeMode, A, seed = 1) {
+  const sim = { weather, timeMode, A, t: 0, r: rng(seed * 7919 + 17), strikes: 0, lost: 0,
+                bolt: null, signal: null, ship: null, nextStrike: 0 };
+  sim.nextStrike = sim.r.uniform(3, 6);
+  newShip(sim, true);
+  return sim;
+}
+function newShip(sim, first) {
+  const r = sim.r, prev = sim.ship;
+  const dir = first ? 1 : (r() < 0.5 ? -1 : 1);
+  const z = r.uniform(0.36, 0.56), speed = r.uniform(0.03, 0.045);
+  const x = first ? r.uniform(0.08, 0.3) * sim.A : (dir > 0 ? -0.15 : sim.A + 0.15);
+  sim.ship = { state: 'sailing', dir, z, speed, x, timer: 0, sink: 0, n: prev ? prev.n + 1 : 1 };
+}
+function shipPose(sim) {
+  const s = sim.ship, S = 0.6 + 0.8 * s.z, water = HORIZON * (1 - s.z), sw = swellMetres(sim);
+  const y = water + 0.004 * sw * waveAt(s.x, s.z, sim.t, sim.A) - s.sink * 0.14 * S;
+  const tilt = 0.012 * sw * Math.sin(sim.t * 1.3 + s.n) - s.dir * s.sink * 0.5;
+  return { x: s.x, y, water, S, tilt };
+}
+const shipNm = (sim) => Math.hypot(sim.ship.x - sim.A * ISLAND_XF, (sim.ship.z - ISLAND_Z) * 1.5) * NM_PER_UNIT;
+function stepShip(sim, dt) {
+  const s = sim.ship;
+  if (s.state === 'sailing') {
+    s.x += s.dir * s.speed * dt;
+    if (s.x < -0.2 || s.x > sim.A + 0.2) newShip(sim, false);
+  } else if (s.state === 'burning') {
+    s.x += s.dir * s.speed * 0.3 * dt; s.timer -= dt;
+    if (s.timer <= 0) { s.state = 'sinking'; s.timer = SINK_TIME; }
+  } else if (s.state === 'sinking') {
+    s.timer -= dt; s.sink = 1 - Math.max(0, s.timer) / SINK_TIME;
+    if (s.timer <= 0) { s.state = 'gone'; s.timer = GONE_TIME; sim.lost++; }
+  } else {
+    s.timer -= dt;
+    if (s.timer <= 0) newShip(sim, false);
+  }
+}
+// Lightning to (x, y). A strike close to a sailing ship snaps to its main mast and sets the sails on fire.
+function strike(sim, x, y) {
+  const s = sim.ship;
+  let hit = false;
+  if (s.state === 'sailing') {
+    const p = shipPose(sim);
+    if (Math.abs(x - p.x) < 0.07 * p.S && y > p.y - 0.03 && y < p.y + 0.16 * p.S) { x = p.x; y = p.y + 0.1 * p.S; hit = true; }
+  }
+  sim.bolt = { segs: boltPath(Math.floor(sim.r() * 4294967296), x, y), age: 0, x, y };
+  sim.strikes++;
+  if (hit) { s.state = 'burning'; s.timer = BURN_TIME; }
+  return hit;
+}
+function autoStrike(sim) {
+  const u = sim.r(), s = sim.ship;
+  if (u < 0.3 && s.state === 'sailing' && s.x > 0.05 && s.x < sim.A - 0.05) { const p = shipPose(sim); return strike(sim, p.x, p.y + 0.1 * p.S); }
+  if (u < 0.42) return strike(sim, sim.A * ISLAND_XF, ROD_Y);
+  return strike(sim, sim.r() * sim.A, 0.02 + sim.r() * (HORIZON - 0.06));
+}
+function stepSim(sim, dt) {
+  sim.t += dt;
+  if (sim.bolt) { sim.bolt.age += dt; if (sim.bolt.age > BOLT_LIFE) sim.bolt = null; }
+  if (sim.signal) { sim.signal.age += dt; if (sim.signal.age > SIGNAL_LIFE) sim.signal = null; }
+  if (sim.weather === 'storm') {
+    sim.nextStrike -= dt;
+    if (sim.nextStrike <= 0) { autoStrike(sim); sim.nextStrike = sim.r.uniform(2.5, 6.5); }
+  }
+  stepShip(sim, dt);
+}
+// A click at (x, y): lightning there in a storm, otherwise the keeper flashes a signal lamp at that spot.
+function poke(sim, x, y) {
+  if (sim.weather === 'storm') return strike(sim, x, y) ? 'lightning struck the ship' : 'lightning';
+  sim.signal = { x, y, age: 0 };
+  return 'signal lamp';
+}
+function shipText(sim) {
+  const s = sim.ship;
+  if (s.state === 'sailing') return `ship ${shipNm(sim).toFixed(2)} nm off the rocks`;
+  if (s.state === 'burning') return 'ship struck, sails on fire';
+  if (s.state === 'sinking') return 'ship going down';
+  return 'no ship in sight';
+}
+function statusParts(sim, rain) {
+  return ['lighthouse', `beam ${Math.floor(beamAngle(sim.t) * 180 / Math.PI)}°`, `swell ${swellMetres(sim).toFixed(1)} m`,
+          rain ? `rain ${commas(rain)} drops` : 'no rain', shipText(sim), `strikes ${sim.strikes}`,
+          skyClock(sim.timeMode, sim.t).name, sim.weather];
+}
+
+// ---- drawing as points: push(x, y, r, g, b, size, layer). Layer 0 is solid (the ship), 1 adds light (rain, fire,
+// lightning), 2 is soft additive glow. Sizes are in scene units.
+function emitShip(sim, push, amb, night) {
+  const s = sim.ship;
+  if (s.state === 'gone') return;
+  const p = shipPose(sim), S = p.S, ct = Math.cos(p.tilt), st = Math.sin(p.tilt);
+  const burn = s.state === 'burning' ? 1 - s.timer / BURN_TIME : s.state === 'sinking' ? 1 : 0;
+  const put = (lx, ly, r, g, b, size, layer) => {
+    const ax = lx * s.dir * S, ay = ly * S;
+    const x = p.x + ax * ct - ay * st, y = p.y + ax * st + ay * ct;
+    if (y < p.water - 0.003) return;                 // under the sea
+    push(x, y, r, g, b, size, layer);
+  };
+  const step = PT / S;
+  // hull: wider at the deck, the bow (+x) drawn out to a point, a gold band below the rail
+  for (let j = 0; j * step <= 0.022; j++) {
+    const ly = -0.006 + j * step, f = (ly + 0.006) / 0.022;
+    const back = -0.05 - 0.012 * f, front = 0.05 + 0.025 * f;
+    for (let i = 0; back + i * step <= front; i++) {
+      const band = ly > 0.008 && ly < 0.0115;
+      put(back + i * step, ly, (band ? 0.5 : 0.17) * amb, (band ? 0.36 : 0.1) * amb, (band ? 0.14 : 0.05) * amb, 0.006, 0);
+    }
+  }
+  for (const [mx, top] of [[-0.022, 0.1], [0.024, 0.088]]) {
+    for (let j = 0; 0.016 + j * step <= top; j++) put(mx, 0.016 + j * step, 0.22 * amb, 0.14 * amb, 0.07 * amb, 0.005, 0);
+  }
+  // two square sails on each mast and a jib to the bow; fire eats holes in them and chars what is left
+  const sails = [[-0.022, 0.03, 0.06, 0.024], [-0.022, 0.066, 0.09, 0.018], [0.024, 0.03, 0.058, 0.021], [0.024, 0.063, 0.082, 0.015]];
+  for (let k = 0; k < sails.length; k++) {
+    const [mx, y0, y1, hw] = sails[k];
+    for (let j = 0; y0 + j * step <= y1; j++) {
+      const ly = y0 + j * step, bulge = 0.004 * Math.sin(Math.PI * (ly - y0) / (y1 - y0));
+      for (let i = 0; -hw + i * step <= hw; i++) {
+        if (burn > 0 && hash2(i + k * 50, j + s.n * 31) < burn * 0.85) continue;
+        const lx = -hw + i * step + bulge, sh = (0.8 + 0.2 * Math.cos(lx * 40)) * amb * (1 - 0.7 * burn);
+        put(mx + lx, ly, 0.8 * sh, 0.76 * sh, 0.66 * sh, 0.006, 0);
+      }
+    }
+  }
+  for (let j = 0; 0.02 + j * step <= 0.085; j++) {
+    const ly = 0.02 + j * step, x1 = 0.078 - (ly - 0.02) * 0.82;
+    for (let i = 0; 0.03 + i * step <= x1; i++) {
+      if (burn > 0 && hash2(i + 400, j + s.n * 31) < burn * 0.85) continue;
+      const c = (1 - 0.7 * burn) * amb;
+      put(0.03 + i * step, ly, 0.74 * c, 0.7 * c, 0.6 * c, 0.006, 0);
+    }
+  }
+  if (s.state === 'sailing' && night > 0.05) {      // stern lantern
+    put(-0.058, 0.026, 1.0 * night, 0.72 * night, 0.3 * night, 0.006, 1);
+    put(-0.058, 0.026, 0.35 * night, 0.22 * night, 0.08 * night, 0.05, 2);
+  }
+  if (s.state === 'burning' || (s.state === 'sinking' && s.sink < 0.7)) {   // flickering fire on the sails
+    const fade = s.state === 'burning' ? Math.min(1, (BURN_TIME - s.timer) * 2) : 1 - s.sink / 0.7;
+    for (let j = 0; j < 48; j++) {
+      const ph = (sim.t * (0.9 + 0.6 * hash2(j, 11)) + hash2(j, 12)) % 1;
+      const lx = (j % 2 ? 0.024 : -0.022) + (hash2(j, 13) - 0.5) * 0.045 + 0.006 * Math.sin(sim.t * 7 + j);
+      const ly = 0.028 + ph * 0.1;
+      const k = (1 - ph) * (0.6 + 0.4 * hash2(j, Math.floor(sim.t * 14))) * fade;
+      put(lx, ly, k, (0.78 - 0.55 * ph) * k, (0.28 - 0.25 * ph) * k, 0.007, 1);
+      if (j % 4 === 0) put(lx, ly, 0.3 * k, 0.12 * k, 0.02 * k, 0.05, 2);
+    }
+  }
+}
+function emitBolt(sim, push) {
+  const b = sim.bolt;
+  if (!b) return;
+  const g = boltGlow(b.age);
+  for (const [x0, y0, x1, y1, depth] of b.segs) {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.004)), k = g * (depth ? 0.55 / depth : 1);
+    for (let i = 0; i < n; i++) {
+      const f = i / n, x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f;
+      push(x, y, 0.8 * k, 0.85 * k, 1.0 * k, depth ? 0.005 : 0.008, 1);
+      if (i % 3 === 0 && depth < 2) push(x, y, 0.16 * k, 0.17 * k, 0.28 * k, 0.045, 2);
+    }
+  }
+}
+function emitSignal(sim, push) {
+  const s = sim.signal;
+  if (!s) return;
+  const g = 1 - s.age / SIGNAL_LIFE, lx = sim.A * ISLAND_XF, dx = s.x - lx, dy = s.y - LAMP_Y;
+  const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.005));
+  for (let i = 0; i <= n; i++) {
+    const f = i / n, k = g * (1 - 0.5 * f);
+    push(lx + dx * f, LAMP_Y + dy * f, 1.0 * k, 0.9 * k, 0.62 * k, 0.006, 1);
+    if (i % 4 === 0) push(lx + dx * f, LAMP_Y + dy * f, 0.14 * k, 0.12 * k, 0.08 * k, 0.03 + 0.03 * f, 2);
+  }
+  push(s.x, s.y, 0.55 * g, 0.5 * g, 0.34 * g, 0.14, 2);
+}
+// Every moving thing as points. Returns how many rain drops are falling (for the status line).
+function emit(sim, push) {
+  const t = sim.t, W = WEATHER[sim.weather], clock = skyClock(sim.timeMode, t), flash = flashLevel(sim);
+  const amb = Math.min(1.3, 0.16 + 0.84 * clock.light + 1.1 * flash) * (1 - 0.45 * W.fog), night = 1 - clock.light;
+  emitShip(sim, push, amb, night);
+  const rc = [0.05 + 0.06 * clock.light + 0.3 * flash, 0.06 + 0.07 * clock.light + 0.3 * flash, 0.085 + 0.07 * clock.light + 0.35 * flash];
+  let falling = 0;
+  for (let i = 0; i < W.rain; i++) {
+    const [x, y, yl, live] = dropAt(i, t, W.wind, sim.A);
+    if (live) {
+      falling++;
+      const len = 0.012 + 0.018 * (1 - yl / HORIZON);
+      for (let k = 0; k < 3; k++) push(x - W.wind * len * k / 2, y + len * k / 2, rc[0], rc[1], rc[2], 0.004, 1);
+    } else push(x, y, rc[0] * 1.3, rc[1] * 1.3, rc[2] * 1.3, 0.007, 1);
+  }
+  emitBolt(sim, push);
+  emitSignal(sim, push);
+  return falling;
+}
+// SIM-END
+
+// ---------- config ----------
+const params = new URLSearchParams(location.search);
+const RAMP = ' .,:-~=+*vxo%#&W@';
+const CELL_SIZES = [4, 5, 6, 8, 10];
+const MAX_POINTS = 30000, MAX_GLOW = 2000;
+// Day colours per weather: sky top, sky at the horizon, sea, clouds. Mid-ramp brightness (+ = * glyphs), so day
+// reads as daylight by colour while the white and red tower (@ W) still stands out.
+const PALETTE = {
+  clear: [[0.08, 0.16, 0.3], [0.2, 0.26, 0.32], [0.04, 0.13, 0.2], [0.38, 0.4, 0.43]],
+  rain: [[0.15, 0.17, 0.2], [0.21, 0.23, 0.25], [0.06, 0.1, 0.12], [0.26, 0.27, 0.29]],
+  fog: [[0.24, 0.25, 0.26], [0.3, 0.31, 0.31], [0.11, 0.14, 0.15], [0.33, 0.34, 0.35]],
+  storm: [[0.08, 0.085, 0.1], [0.13, 0.135, 0.155], [0.04, 0.065, 0.08], [0.16, 0.165, 0.18]],
+};
+// Colour management off before the first THREE.Color is built, so colours reach the shaders unchanged.
+THREE.ColorManagement.enabled = false;
+const BG = new THREE.Color(0x04060e);
+
+const state = {
+  weather: WEATHERS.includes(params.get('weather')) ? params.get('weather') : 'storm',
+  time: TIMES.includes(params.get('time')) ? params.get('time') : 'night',
+  paused: false, cellIdx: 1, recording: false,
+};
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+if (reduceMotion.matches) state.paused = true;
+
+// ---------- renderer + ASCII pass ----------
+const canvas = document.getElementById('c');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: false });
+} catch (err) {
+  document.getElementById('nogl').hidden = false;
+  throw err;
+}
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+
+let rt = null, grid = { cols: 1, rows: 1, cw: 8, ch: 14 }, aspect = 1;
+const asciiUniforms = {
+  uScene: { value: null }, uAtlas: { value: null }, uGrid: { value: new THREE.Vector2() },
+  uCell: { value: new THREE.Vector2() }, uCount: { value: RAMP.length }, uBg: { value: BG },
+};
+const asciiMat = new THREE.ShaderMaterial({
+  uniforms: asciiUniforms,
+  vertexShader: `void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D uScene, uAtlas; uniform vec2 uGrid, uCell; uniform float uCount; uniform vec3 uBg;
+    void main(){
+      vec2 cell = floor(gl_FragCoord.xy / uCell);
+      vec3 c = texture2D(uScene, (cell + 0.5) / uGrid).rgb;
+      float lum = max(max(c.r, c.g), c.b);
+      float idx = floor(clamp(pow(lum, 0.75) * 1.1, 0.0, 0.999) * uCount);
+      vec2 local = fract(gl_FragCoord.xy / uCell);
+      float g = texture2D(uAtlas, vec2((idx + local.x) / uCount, local.y)).a;
+      vec3 col = c / max(lum, 1e-3) * (0.45 + 0.75 * lum);
+      gl_FragColor = vec4(mix(uBg, col, g), 1.0);
+    }`,
+  depthTest: false, depthWrite: false,
+});
+const asciiScene = new THREE.Scene();
+asciiScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), asciiMat));
+const screenCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+function buildAtlas(cw, ch) {
+  const cv = document.createElement('canvas');
+  cv.width = cw * RAMP.length; cv.height = ch;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `bold ${Math.round(ch * 0.82)}px Menlo, Consolas, "DejaVu Sans Mono", monospace`;
+  [...RAMP].forEach((s, i) => ctx.fillText(s, i * cw + cw / 2, ch / 2 + 1));
+  const tex = new THREE.CanvasTexture(cv);
+  tex.minFilter = tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  return tex;
+}
+
+// ---------- pass 1: sky, sea, island, lighthouse, fog, beam and flash painted by one shader; moving things as points ----------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+const camera = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
+
+const sceneUniforms = {
+  uA: { value: 1 }, uT: { value: 0 }, uLight: { value: 0 }, uDusk: { value: 0 }, uSunE: { value: 0 },
+  uCloud: { value: 1 }, uFog: { value: 0 }, uWind: { value: 0 }, uSwellN: { value: 0.5 }, uBeamAng: { value: 0 },
+  uBeamVis: { value: 1 }, uFlash: { value: 0 }, uStars: { value: 0 },
+  uSun: { value: new THREE.Vector2() }, uMoon: { value: new THREE.Vector2() }, uGrid: { value: new THREE.Vector2(1, 1) },
+  uSkyTop: { value: new THREE.Vector3() }, uSkyLow: { value: new THREE.Vector3() }, uSea: { value: new THREE.Vector3() },
+  uCloudCol: { value: new THREE.Vector3() },
+};
+const f3 = (v) => v.toFixed(6);
+const GLSL_WAVES = WAVES.map(([K, a, d, ph]) =>
+  `s += ${f3(a)} * sin(${f3(K)} * (D * ${f3(Math.cos(d))} + X * ${f3(Math.sin(d))}) + ${f3(Math.sqrt(9.81 * K) * 0.4)} * uT + ${f3(ph)});`).join('\n      ');
+const backMat = new THREE.ShaderMaterial({
+  uniforms: sceneUniforms, depthTest: false, depthWrite: false,
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    precision highp float;
+    uniform float uA, uT, uLight, uDusk, uSunE, uCloud, uFog, uWind, uSwellN, uBeamAng, uBeamVis, uFlash, uStars;
+    uniform vec2 uSun, uMoon, uGrid;
+    uniform vec3 uSkyTop, uSkyLow, uSea, uCloudCol;
+    varying vec2 vUv;
+    #define HORIZON ${f3(HORIZON)}
+    #define ISLAND_Y ${f3(ISLAND_Y)}
+    #define LAMP_Y ${f3(LAMP_Y)}
+    #define ROD_Y ${f3(ROD_Y)}
+    float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y); }
+    float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * vn(p); p *= 2.03; a *= 0.5; } return s; }
+    float sst(float a, float b, float x){ float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+    // same as waveAt in the SIM block
+    float waveAt(float x, float z){
+      float D = 1.0 / (z + 0.08), X = (x - uA * 0.5) * D, s = 0.0;
+      ${GLSL_WAVES}
+      return s * sst(0.0, 0.12, z);
+    }
+    void main(){
+      vec2 p = vec2(vUv.x * uA, vUv.y);
+      float x = p.x, y = p.y, night = 1.0 - uLight, IX = uA * ${f3(ISLAND_XF)};
+      float face = 0.5 + 0.5 * cos(uBeamAng), sb = sin(uBeamAng);
+      vec2 cell = floor(vUv * uGrid);
+      vec3 col;
+      if (y >= HORIZON) {
+        // ---- sky: gradient, dusk glow, stars, sun, moon, clouds
+        float h = (y - HORIZON) / (1.0 - HORIZON);
+        col = mix(mix(vec3(0.02, 0.03, 0.055), vec3(0.008, 0.012, 0.03), h), mix(uSkyLow, uSkyTop, sqrt(h)), uLight);
+        col += vec3(0.4, 0.15, 0.04) * uDusk * exp(-h * 3.0) * (1.0 - 0.6 * uCloud);
+        float st = h21(cell * 1.37 + 0.5);
+        if (st > 0.985) col += vec3(0.42, 0.45, 0.55) * (0.55 + 0.45 * sin(uT * 2.0 + st * 500.0)) * night * uStars * sst(0.0, 0.1, h);
+        float ds = length(p - uSun), dm = length(p - uMoon);
+        col += vec3(1.0, 0.8, 0.45) * (sst(0.04, 0.03, ds) * 1.2 + 0.25 * exp(-ds * 12.0)) * sst(-0.05, 0.05, uSunE);
+        col += vec3(0.78, 0.82, 0.9) * (sst(0.032, 0.026, dm) + 0.1 * exp(-dm * 16.0)) * sst(-0.05, 0.05, -uSunE);
+        float cn = fbm(vec2(x * 2.2 + uT * uWind * 0.1, y * 5.0));
+        float cm = sst(0.62 - 0.36 * uCloud, 0.76 - 0.3 * uCloud, cn);
+        vec3 cc = mix(vec3(0.025, 0.03, 0.045), uCloudCol, uLight) * (0.75 + 0.6 * (cn - 0.45));
+        cc += vec3(0.45, 0.47, 0.6) * uFlash * (0.5 + cn);
+        col = mix(col, cc, cm * 0.93);
+      } else {
+        // ---- sea: three wave trains, foam on the crests, glitter under the sun or moon, the beam's reflection
+        float z = (HORIZON - y) / HORIZON;
+        float s = waveAt(x, z), shade = 0.5 + 0.5 * s;
+        col = mix(vec3(0.012, 0.022, 0.04) * (0.6 + 0.8 * shade), uSea * (0.55 + 0.75 * shade), uLight);
+        float foam = sst(0.93 - 0.3 * uSwellN, 1.0, s) * sst(0.04, 0.3, z) * (0.25 + 0.75 * uSwellN);
+        col += vec3(0.3, 0.34, 0.38) * foam * (0.3 + 0.7 * uLight);
+        col = mix(col, mix(vec3(0.02, 0.03, 0.05), uSkyLow, uLight), exp(-z * 22.0) * 0.6);
+        float gw = 0.025 + 0.12 * z, g3 = shade * shade * shade, open = 1.0 - 0.85 * uCloud;
+        col += vec3(1.0, 0.78, 0.42) * exp(-pow((x - uSun.x) / gw, 2.0)) * g3 * 0.45 * sst(0.0, 0.15, uSunE) * open;
+        col += vec3(0.55, 0.6, 0.7) * exp(-pow((x - uMoon.x) / gw, 2.0)) * g3 * 0.35 * sst(0.0, 0.15, -uSunE) * open;
+        float xs = IX + sb * (0.04 + 0.5 * z);
+        col += vec3(1.0, 0.88, 0.6) * exp(-pow((x - xs) / (0.012 + 0.05 * z), 2.0)) * (0.3 + 0.7 * shade * shade)
+               * uBeamVis * (0.15 + 0.85 * face * face) * 0.5 * sst(0.0, 0.08, z);
+        col += vec3(0.25, 0.1, 0.03) * uDusk * exp(-z * 4.0) * (1.0 - 0.6 * uCloud) * shade;
+        float fd = abs(x - IX) / 0.21;
+        col += vec3(0.3, 0.33, 0.36) * (0.25 + 0.75 * uLight) * sst(0.025, 0.0, abs(y - (ISLAND_Y - 0.016)))
+               * sst(1.1, 0.8, fd) * (0.4 + 0.6 * shade) * (0.3 + 0.7 * uSwellN);
+      }
+      // ---- rocky island with surf at the waterline
+      float dx = (x - IX) / 0.2;
+      float rn = fbm(p * vec2(45.0, 70.0));
+      float rockTop = ISLAND_Y + 0.075 * (1.0 - dx * dx) + 0.022 * (fbm(vec2(x * 20.0, 3.0)) - 0.45);
+      float rockBot = ISLAND_Y - 0.012 + 0.004 * sin(x * 70.0);
+      if (abs(dx) < 1.0 && y > rockBot && y < rockTop) {
+        col = vec3(0.22, 0.2, 0.17) * (0.45 + 0.9 * rn) * (0.65 + 0.45 * sst(IX + 0.15, IX - 0.2, x)) * (0.32 + 0.68 * uLight);
+        float surf = sst(rockBot + 0.02, rockBot, y) * (0.55 + 0.45 * sin(x * 90.0 - uT * 2.5 + 5.0 * rn));
+        col = mix(col, vec3(0.55, 0.6, 0.64) * (0.25 + 0.75 * uLight), surf * (0.35 + 0.65 * uSwellN));
+      }
+      // ---- keeper's house at the foot of the tower: lit windows, gable roof, chimney
+      float hx = IX - 0.075, lit = 0.18 + 0.82 * uLight;
+      if (abs(x - hx) < 0.04 && y > 0.345 && y < 0.395) {
+        col = vec3(0.66, 0.63, 0.56) * (0.7 + 0.3 * sst(hx + 0.04, hx - 0.04, x)) * lit;
+        if (abs(abs(x - hx) - 0.019) < 0.0085 && abs(y - 0.368) < 0.011) col = mix(vec3(0.5, 0.36, 0.16), vec3(1.0, 0.74, 0.34), sst(0.0, 0.7, night));
+      }
+      if (abs(x - hx) < 0.047 && y >= 0.395 && y < 0.395 + 0.035 * (1.0 - abs(x - hx) / 0.047)) col = vec3(0.32, 0.12, 0.08) * (0.75 + 0.25 * sst(hx, hx - 0.05, x)) * lit;
+      if (abs(x - (hx - 0.024)) < 0.005 && y > 0.405 && y < 0.438) col = vec3(0.25, 0.2, 0.18) * lit;
+      // ---- tower: six red and white bands, shaded as a cylinder lit from the left, a lit slit window
+      float ty = (y - 0.355) / 0.305, thw = mix(0.036, 0.024, ty);
+      if (ty > 0.0 && ty < 1.0 && abs(x - IX) < thw) {
+        float u = (x - IX) / thw;
+        vec3 paint = mod(floor(ty * 6.0), 2.0) < 0.5 ? vec3(0.8, 0.1, 0.07) : vec3(0.88, 0.87, 0.82);
+        float cyl = 0.45 + 0.55 * sqrt(max(0.0, 1.0 - u * u)) - 0.15 * u;
+        col = paint * cyl * (0.28 + 0.72 * uLight) + paint * 0.18 * night * sst(0.6, 1.0, ty) * uBeamVis;
+        if (abs(ty - 0.55) < 0.025 && abs(u) < 0.22) col = mix(vec3(0.06), vec3(0.9, 0.66, 0.3), sst(0.2, 0.8, night) * 0.8);
+      }
+      // ---- gallery, railing, lantern room, roof and lightning rod
+      if (y >= 0.66 && y < 0.672 && abs(x - IX) < 0.034) col = vec3(0.13, 0.13, 0.14) * (0.3 + 0.7 * uLight);
+      if (y >= 0.672 && y < 0.684 && abs(x - IX) < 0.032 && (y > 0.68 || fract((x - IX) * 90.0) < 0.35)) col = vec3(0.12, 0.12, 0.13) * (0.3 + 0.7 * uLight);
+      if (y >= 0.684 && y < 0.716 && abs(x - IX) < 0.019) {
+        float u = (x - IX) / 0.019;
+        vec3 glass = vec3(0.22, 0.26, 0.28) * (0.4 + 0.6 * uLight);
+        vec3 lamp = vec3(1.0, 0.9, 0.6) * (0.55 + 0.45 * pow(face, 3.0) + 0.3 * (1.0 - abs(u)));
+        col = mix(glass, lamp, max(uBeamVis, 0.25 * night));
+        if (fract(u * 1.5 + 0.5) < 0.12) col *= 0.45;
+      }
+      float ry = (y - 0.716) / 0.032;
+      if (ry >= 0.0 && ry < 1.0 && abs(x - IX) < 0.023 * (1.0 - ry) + 0.002) col = vec3(0.3, 0.05, 0.04) * (0.25 + 0.75 * uLight) * (1.0 - 0.3 * (x - IX) / 0.023);
+      if (y >= 0.748 && y < ROD_Y && abs(x - IX) < max(0.0018, 0.6 * uA / uGrid.x)) col = vec3(0.2, 0.2, 0.22) * (0.3 + 0.7 * uLight);
+      // ---- fog: a soft grey layer, densest near the water
+      float fm = uFog * (0.42 + 0.38 * fbm(vec2(x * 2.6 - uT * 0.05, y * 7.0 + uT * 0.02))) * (0.5 + 0.5 * sst(0.95, 0.3, y));
+      col = mix(col, mix(vec3(0.035, 0.04, 0.05), vec3(0.34, 0.35, 0.36), uLight), fm);
+      // ---- the beam: a wedge that sweeps across as the lamp turns, long when side-on, a flare when it faces us; fog widens it
+      vec2 rel = p - vec2(IX, LAMP_Y);
+      float along = rel.x * sign(sb), L = (1.9 - 0.9 * uFog) * abs(sb) + 0.02, beam = 0.0;
+      if (along > 0.0) {
+        float hw = 0.008 + along * (0.06 + 0.09 * uFog);
+        beam = (exp(-pow(rel.y / hw, 2.0)) * 0.6 + exp(-pow(rel.y / (hw * 0.35), 2.0)) * 0.5) * sst(L, L * 0.1, along)
+               * (0.4 + 0.6 * exp(-along * 1.5)) * (0.45 + 0.55 * face) * (1.0 + 0.7 * uFog);
+      }
+      float fr = 0.016 + 0.035 * pow(face, 6.0) + 0.04 * uFog;
+      float flare = exp(-dot(rel, rel) / (fr * fr)) * (0.35 + 1.1 * pow(face, 6.0));
+      col += vec3(1.0, 0.9, 0.62) * (beam * 0.6 + flare) * uBeamVis;
+      // ---- lightning flash lights the whole scene
+      col += col * uFlash * 1.3 + vec3(0.36, 0.38, 0.48) * uFlash * (y > HORIZON ? 0.55 : 0.3);
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+});
+const backMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), backMat);
+backMesh.renderOrder = 0;
+scene.add(backMesh);
+
+const pointUniforms = { uPx: { value: 1 } };
+function makeLayer(max, kind) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(max * 3), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(max * 3), 3));
+  geo.setAttribute('size', new THREE.BufferAttribute(new Float32Array(max), 1));
+  geo.setDrawRange(0, 0);
+  const add = kind !== 'solid';
+  const mat = new THREE.ShaderMaterial({
+    uniforms: pointUniforms, depthTest: false, depthWrite: false,
+    transparent: add, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending,
+    vertexShader: `
+      attribute vec3 color; attribute float size; uniform float uPx; varying vec3 vCol;
+      void main(){ vCol = color; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = max(1.5, size * uPx); }`,
+    fragmentShader: kind === 'glow'
+      ? `varying vec3 vCol; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard; gl_FragColor = vec4(vCol * pow(1.0 - r, 2.0), 1.0); }`
+      : `varying vec3 vCol; void main(){ if (length(gl_PointCoord - 0.5) > 0.5) discard; gl_FragColor = vec4(vCol, 1.0); }`,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.userData.n = 0;
+  return pts;
+}
+const layers = [makeLayer(MAX_POINTS, 'solid'), makeLayer(MAX_POINTS, 'add'), makeLayer(MAX_GLOW, 'glow')];
+layers.forEach((L, i) => { L.renderOrder = i + 1; });
+scene.add(...layers);
+
+function pushPoint(x, y, r, g, b, size, layer) {
+  const L = layers[layer], geo = L.geometry, n = L.userData.n;
+  if (n >= geo.attributes.size.count) return;
+  geo.attributes.position.array.set([x, y, 0], n * 3);
+  geo.attributes.color.array.set([r, g, b], n * 3);
+  geo.attributes.size.array[n] = size;
+  L.userData.n = n + 1;
+}
+let rainNow = 0;
+function uploadPoints() {
+  for (const L of layers) L.userData.n = 0;
+  rainNow = emit(sim, pushPoint);
+  for (const L of layers) {
+    const geo = L.geometry;
+    geo.setDrawRange(0, L.userData.n);
+    for (const k of ['position', 'color', 'size']) geo.attributes[k].needsUpdate = true;
+  }
+}
+
+// ---------- simulation state ----------
+let sim = makeSim(state.weather, state.time, 1);
+
+function syncScene() {
+  const U = sceneUniforms, clock = skyClock(sim.timeMode, sim.t), b = bodies(clock, sim.A);
+  const W = WEATHER[sim.weather], P = PALETTE[sim.weather];
+  U.uA.value = sim.A; U.uT.value = sim.t; U.uLight.value = clock.light; U.uDusk.value = clock.dusk; U.uSunE.value = clock.sunE;
+  U.uSun.value.set(b.sunX, b.sunY); U.uMoon.value.set(b.moonX, b.moonY);
+  U.uCloud.value = W.cloud; U.uFog.value = W.fog; U.uWind.value = W.wind;
+  U.uSwellN.value = Math.min(1, swellMetres(sim) / 3.4);
+  U.uBeamAng.value = beamAngle(sim.t); U.uBeamVis.value = clock.beam; U.uFlash.value = flashLevel(sim);
+  U.uStars.value = sim.weather === 'clear' ? 1 : 0;
+  U.uSkyTop.value.set(...P[0]); U.uSkyLow.value.set(...P[1]); U.uSea.value.set(...P[2]); U.uCloudCol.value.set(...P[3]);
+}
+function syncFrame() {
+  backMesh.scale.set(sim.A, 1, 1); backMesh.position.set(sim.A / 2, 0.5, 0);
+  camera.left = 0; camera.right = sim.A; camera.top = 1; camera.bottom = 0;
+  camera.updateProjectionMatrix();
+}
+function restart() {
+  sim = makeSim(state.weather, state.time, aspect);
+  lastPoke = '';
+  syncFrame();
+}
+function setWeather(name) {
+  if (!WEATHERS.includes(name)) return;
+  state.weather = name; sim.weather = name;
+}
+function setTime(mode) {
+  if (!TIMES.includes(mode)) return;
+  state.time = mode; sim.timeMode = mode;
+}
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight, dpr = renderer.getPixelRatio();
+  renderer.setSize(w, h, false);
+  const size = CELL_SIZES[state.cellIdx];
+  const cw = Math.round(size * dpr), ch = Math.round(size * 1.75 * dpr);
+  const cols = Math.ceil((w * dpr) / cw), rows = Math.ceil((h * dpr) / ch);
+  grid = { cols, rows, cw, ch };
+  // 2 texels per cell across and 3.5 down, so a texel is square on screen and round points stay round.
+  const rw = cols * 2, rh = Math.round(rows * 3.5);
+  if (rt) rt.dispose();
+  rt = new THREE.WebGLRenderTarget(rw, rh, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+  asciiUniforms.uScene.value = rt.texture;
+  if (asciiUniforms.uAtlas.value) asciiUniforms.uAtlas.value.dispose();
+  asciiUniforms.uAtlas.value = buildAtlas(cw, ch);
+  asciiUniforms.uGrid.value.set(cols, rows);
+  asciiUniforms.uCell.value.set(cw, ch);
+  sceneUniforms.uGrid.value.set(cols, rows);
+  pointUniforms.uPx.value = rh;          // the scene is 1 unit tall
+  const newAspect = (cols * cw) / (rows * ch);
+  if (Math.abs(newAspect - aspect) > 1e-6) {
+    // Keep the ship, the bolt and the signal where they are on screen when the window changes shape.
+    const sx = newAspect / aspect;
+    aspect = newAspect;
+    sim.A = aspect;
+    sim.ship.x *= sx;
+    if (sim.bolt) { sim.bolt.x *= sx; for (const s of sim.bolt.segs) { s[0] *= sx; s[2] *= sx; } }
+    if (sim.signal) sim.signal.x *= sx;
+  }
+  syncFrame();
+}
+
+// ---------- screenshot + recording ----------
+let wantShot = false, recorder = null, chunks = [];
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function toggleRecord() {
+  if (recorder) { recorder.stop(); return; }
+  if (typeof MediaRecorder === 'undefined') return;
+  const stream = canvas.captureStream(30);
+  const type = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
+  if (!type) return;
+  recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8e6 });
+  chunks = [];
+  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  recorder.onstop = () => {
+    download(new Blob(chunks, { type }), `lighthouse-storm.${type.startsWith('video/mp4') ? 'mp4' : 'webm'}`);
+    recorder = null; state.recording = false;
+    syncPanel();
+  };
+  recorder.start(); state.recording = true;
+}
+
+// ---------- input ----------
+const hint = document.getElementById('hint');
+const hideHint = () => hint.classList.add('gone');
+let lastPoke = '';
+function pokeAt(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const x = (clientX - rect.left) / rect.width * sim.A;
+  const y = 1 - (clientY - rect.top) / rect.height;
+  lastPoke = poke(sim, x, y);
+}
+const nextOf = (list, v) => list[(list.indexOf(v) + 1) % list.length];
+canvas.addEventListener('pointerdown', (e) => { hideHint(); canvas.focus(); pokeAt(e.clientX, e.clientY); });
+window.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  // A focused panel button or slider keeps Space, Enter and the arrows for itself.
+  const inControl = e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement;
+  if (inControl && (k === ' ' || k === 'enter' || k.startsWith('arrow'))) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  hideHint();
+  if (k === ' ') { state.paused = !state.paused; e.preventDefault(); }
+  else if (k === 'r') restart();
+  else if (k === 'w') setWeather(nextOf(WEATHERS, state.weather));
+  else if (k === 'd') setTime(nextOf(TIMES, state.time));
+  else if (k === 'h') { state.cellIdx = (state.cellIdx + 1) % CELL_SIZES.length; resize(); }
+  else if (k === 's') wantShot = true;
+  else if (k === 'v') toggleRecord();
+  else return;
+  syncPanel();
+});
+window.addEventListener('resize', resize);
+
+/* ---------- panel ---------- */
+const menu = document.getElementById('menu');
+const panel = document.getElementById('panel');
+const cellInput = document.getElementById('cell'), cellOut = document.getElementById('cell-v');
+const recBtn = document.getElementById('rec');
+panel.addEventListener('submit', (e) => e.preventDefault());
+menu.addEventListener('click', () => {
+  const open = panel.hidden;
+  panel.hidden = !open;
+  menu.setAttribute('aria-expanded', String(open));
+});
+for (const b of panel.querySelectorAll('[data-weather]')) b.addEventListener('click', () => { setWeather(b.dataset.weather); syncPanel(); });
+for (const b of panel.querySelectorAll('[data-time]')) b.addEventListener('click', () => { setTime(b.dataset.time); syncPanel(); });
+cellInput.max = String(CELL_SIZES.length - 1);
+cellInput.addEventListener('input', () => { state.cellIdx = Number(cellInput.value); resize(); syncPanel(); });
+document.getElementById('shot').addEventListener('click', () => { wantShot = true; });
+recBtn.addEventListener('click', () => { toggleRecord(); syncPanel(); });
+
+// Keys and buttons change the same state; this copies it back into the panel.
+function syncPanel() {
+  for (const b of panel.querySelectorAll('[data-weather]')) b.setAttribute('aria-pressed', String(b.dataset.weather === state.weather));
+  for (const b of panel.querySelectorAll('[data-time]')) b.setAttribute('aria-pressed', String(b.dataset.time === state.time));
+  cellInput.value = String(state.cellIdx);
+  cellOut.textContent = `${CELL_SIZES[state.cellIdx]} px`;
+  recBtn.setAttribute('aria-pressed', String(state.recording));
+  hint.textContent = state.weather === 'storm' ? 'Click to strike lightning' : 'Click to flash a signal lamp';
+}
+
+// ---------- overlays ----------
+const hudTL = document.getElementById('hud-tl'), hudTR = document.getElementById('hud-tr'), visitsEl = document.getElementById('visits');
+function statusText() {
+  const parts = statusParts(sim, rainNow);
+  const third = `t ${sim.t.toFixed(1)} s · ${CELL_SIZES[state.cellIdx]}px cells · grid ${grid.cols}×${grid.rows}`
+    + `${state.paused ? ' · paused' : ''}${lastPoke ? ` · last click ${lastPoke}` : ''}`;
+  return `${parts.slice(0, 4).join(' · ')}\n${parts.slice(4).join(' · ')}\n${third}`;
+}
+function updateOverlays() {
+  hudTL.textContent = statusText();
+  hudTR.textContent = state.recording ? '● REC (V to stop)' : '';
+  visitsEl.hidden = state.recording || !visitsEl.textContent;
+}
+
+// ---------- loop ----------
+function draw() {
+  uploadPoints();
+  syncScene();
+  renderer.setRenderTarget(rt); renderer.render(scene, camera);
+  renderer.setRenderTarget(null); renderer.render(asciiScene, screenCam);
+  if (wantShot) { wantShot = false; canvas.toBlob((b) => b && download(b, 'lighthouse-storm.png')); }
+  updateOverlays();
+}
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (!state.paused) stepSim(sim, dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+resize();
+restart();
+syncPanel();
+requestAnimationFrame(frame);
+// Test hook. drawAt(t) rebuilds the scene, runs it to t seconds in 1/30 s steps, pauses and draws that frame
+// (background tabs throttle requestAnimationFrame).
+window.__lighthouse = { state, sim: () => sim, setWeather, setTime, poke: (x, y) => poke(sim, x, y), grid: () => grid,
+  drawAt: (t) => { restart(); while (sim.t + 1e-9 < t) stepSim(sim, Math.min(1 / 30, t - sim.t)); state.paused = true; draw(); return hudTL.textContent; } };
+
+// visit counter: one visit per browser per day, counted by functions/api/visits.js on Cloudflare.
+// If the counter cannot be reached (for example on a local server) it stays hidden.
+(async function showVisits() {
+  const el = document.getElementById('visits');
+  const key = 'lighthouse-visit-day';
+  const today = new Date().toISOString().slice(0, 10);
+  let counted = false;
+  try { counted = localStorage.getItem(key) === today; } catch (e) { /* storage blocked: count once per load */ }
+  try {
+    const res = await fetch('/api/visits', { method: counted ? 'GET' : 'POST', headers: { accept: 'application/json' } });
+    if (!res.ok) return;
+    const { count } = await res.json();
+    if (!Number.isFinite(count)) return;
+    try { localStorage.setItem(key, today); } catch (e) { /* fine */ }
+    el.textContent = `${new Intl.NumberFormat('en-US').format(count)} ${count === 1 ? 'visit' : 'visits'}`;
+    el.hidden = state.recording;   // updateOverlays owns this from here on, once per frame
+  } catch (e) { /* no counter: nothing to show */ }
+})();
+</script>
+</body>
+</html>
